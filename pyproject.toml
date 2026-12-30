@@ -4,7 +4,10 @@ version = "0.1.0.dev0"
 description = "A CLI for generating consistent test data from PostgreSQL schemas."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.2,<4",
+    "sqlalchemy>=2.0,<2.1",
+]
 
 [project.scripts]
 datacraft = "datacraft.__main__:main"
@@ -27,6 +30,7 @@ source-include = [
     "ROADMAP.md",
     "compose.yaml",
     "docker/postgres/init.sql",
+    "examples/inspect_schema.py",
     "examples/schema.sql",
     "tests/**/*.py",
     "tests/**/*.sql",
@@ -43,4 +47,4 @@ extend-select = ["B", "I", "UP"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "examples"]

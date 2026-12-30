@@ -4,9 +4,9 @@ DataCraft is a Python CLI in early development. Its goal is to generate
 test data for an existing PostgreSQL schema while respecting foreign keys
 and column constraints.
 
-**Current status** — The CLI supports `--help` and `--version`. Docker Compose
-can start an isolated PostgreSQL example. The Python schema inspector and
-data generation are still in development.
+**Current status** — The Python API can inspect a PostgreSQL schema in a
+read-only transaction. The CLI supports `--help` and `--version`. The
+`inspect` command and data generation are planned.
 See the [roadmap](ROADMAP.md) for milestones and MVP limits.
 
 ## Run from a checkout
@@ -35,10 +35,10 @@ the installed package metadata defined in [`pyproject.toml`](pyproject.toml).
 
 | Command | What it checks |
 | --- | --- |
-| `uv run pytest` | CLI output and exit codes in a separate Python process |
+| `uv run pytest` | CLI, URL handling and connection errors. The PostgreSQL tests skip when the reader password is absent. |
 | `uv run ruff check .` | Python errors, common bugs, imports and outdated syntax |
 | `uv run ruff format --check .` | Formatting without changing files |
-| `uv run mypy src tests` | Strict type checking for the package and tests |
+| `uv run mypy` | Strict type checking for the package, tests and Python examples |
 | `uv build` | Source distribution and wheel creation in `dist/` |
 
 Run `uv run ruff format .` to apply formatting. When changing dependencies,
@@ -47,7 +47,7 @@ Commit changes to `pyproject.toml` and `uv.lock` together.
 
 ## Local PostgreSQL example
 
-The CLI checks above work without Docker. For database development, use
+The CLI and unit tests work without Docker. For database development, use
 a local Docker Engine running Linux containers and Docker Compose with
 `up --wait` support. Check `docker context show` before starting the stack.
 
@@ -71,6 +71,69 @@ the database on `127.0.0.1:55432`. To change the host port, edit
 `DATACRAFT_DB_PORT` in `.env` and rerun the start command. The container
 port stays at 5432. The health check logs in over TCP as `datacraft` and
 checks access to `public.order_items`.
+
+### Inspect from Python
+
+With the Compose service healthy, run the [inspection example](examples/inspect_schema.py)
+and the integration tests from the repository root.
+
+```sh
+uv run --env-file .env python examples/inspect_schema.py
+uv run --env-file .env pytest -v tests/integration
+```
+
+Both use the local `datacraft` reader and the host port from `.env`. The
+example prints table names, columns and foreign key targets from the
+PostgreSQL catalog. For example, `public.orders.user_id` references
+`public.users.id`. The tests expect the four tables in the example schema.
+One regression test uses `DATACRAFT_ADMIN_PASSWORD` to create a second
+schema inside a transaction on the disposable Compose database. It switches
+to the reader before inspection and rolls back the fixture on exit. The test
+skips when the admin password is absent.
+
+For another disposable database, pass a SQLAlchemy `URL` object or a
+connection string to the Python API. This snippet expects a separate
+`DATACRAFT_DATABASE_URL` environment variable. Use `postgresql://` or
+`postgresql+psycopg://` with an explicit database name. Both select psycopg 3.
+The database name in the path determines the target. A single matching
+`dbname` query value is redundant and is removed. Empty, repeated or
+conflicting values raise `DatabaseConnectionError` before any connection attempt.
+An explicit port, whether in the address or the `port` query parameter,
+must be a decimal integer from 1 through 65535. Omit the port to use the
+driver default. Invalid ports and incompatible host/port options raise
+`DatabaseConnectionError` before the driver connects.
+
+```python
+import os
+
+from datacraft.database.connection import connect_readonly
+from datacraft.database.inspector import inspect_schema
+
+with connect_readonly(os.environ["DATACRAFT_DATABASE_URL"]) as connection:
+    metadata = inspect_schema(connection, schema="public")
+
+for name, table in sorted(metadata.tables.items()):
+    print(name, list(table.columns.keys()))
+```
+
+For passwords containing special characters, use `URL.create` with the
+original password as shown in the example. When using a connection string,
+percent-encode the password. Keep connection strings out of logs and Git.
+
+`connect_readonly` owns the engine for one inspection. It defaults to a
+five-second connection timeout and uses a read-only `REPEATABLE READ`
+transaction. Exiting the block closes the connection and disposes the pool.
+The reflected SQLAlchemy `MetaData` remains available afterwards.
+
+`inspect_schema` loads tables in the selected schema, including columns,
+types, nullability, identity columns, defaults, primary and foreign keys,
+unique and check constraints, and indexes. It skips views. If a table in
+the selected schema references another schema, inspection stops before
+reflection with `CrossSchemaForeignKeyError` naming the constraint and both
+tables. Incoming references from other schemas are allowed. A missing schema raises
+`SchemaNotFoundError`. An existing empty schema returns empty metadata.
+Reading a `CHECK` expression does not imply support for generating values
+that satisfy it.
 
 ### Check the database
 
