@@ -1,0 +1,17 @@
+# Local environments and secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# Python and development tools
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
