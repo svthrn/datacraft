@@ -12,7 +12,7 @@ reference both an order and a product.
 
 - [x] **1. Project setup** — Package DataCraft under `src/`, lock development
   dependencies, run CLI smoke tests, lint, type-check and build distributions.
-- [ ] **2. PostgreSQL inspection**
+- [x] **2. PostgreSQL inspection**
   - [x] **2.1. Local database** — Run the four-table example in Docker
     Compose. Verify TCP access, reader privileges and schema persistence.
   - [x] **2.2. Connection and inspection** — Use SQLAlchemy Core and
@@ -21,8 +21,9 @@ reference both an order and a product.
   - [x] **2.2.1. Review fixes** — Reject outbound cross-schema foreign keys
     before reflection and ambiguous database names or invalid ports before
     connecting. Cover all three cases with regression tests.
-  - [ ] **2.3. Integration tests** — Reuse the example schema in disposable
-    PostgreSQL instances with Testcontainers.
+  - [x] **2.3. Integration tests** — Reuse the example schema and reader
+    setup in a disposable PostgreSQL container per pytest session with
+    Testcontainers. Verify inspection and privileges independently of Compose.
 - [ ] **3. Schema models** — Convert inspection results into typed Python
   models that can be tested without a database connection.
 - [ ] **4. Dependency graph** — Use NetworkX to order parent tables before

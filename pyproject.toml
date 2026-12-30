@@ -21,6 +21,7 @@ dev = [
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
+    "testcontainers[postgres]>=4.16.0",
 ]
 
 [tool.uv.build-backend]
@@ -40,6 +41,9 @@ source-include = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib --strict-config --strict-markers"
+markers = [
+    "integration: run against a disposable PostgreSQL instance (requires Docker)",
+]
 
 [tool.ruff.lint]
 extend-select = ["B", "I", "UP"]
