@@ -12,9 +12,13 @@ reference both an order and a product.
 
 - [x] **1. Project setup** — Package DataCraft under `src/`, lock development
   dependencies, run CLI smoke tests, lint, type-check and build distributions.
-- [ ] **2. PostgreSQL inspection** — Create a local example with Docker
-  Compose. Use SQLAlchemy Core and psycopg to read tables, column types,
-  keys, constraints, indexes and defaults. Verify results with Testcontainers.
+- [ ] **2. PostgreSQL inspection**
+  - [x] **2.1. Local database** — Run the four-table example in Docker
+    Compose. Verify TCP access, reader privileges and schema persistence.
+  - [ ] **2.2. Connection and inspection** — Use SQLAlchemy Core and
+    psycopg to read tables, column types, keys, constraints, indexes and defaults.
+  - [ ] **2.3. Integration tests** — Reuse the example schema in disposable
+    PostgreSQL instances with Testcontainers.
 - [ ] **3. Schema models** — Convert inspection results into typed Python
   models that can be tested without a database connection.
 - [ ] **4. Dependency graph** — Use NetworkX to order parent tables before

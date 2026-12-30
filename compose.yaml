@@ -1,0 +1,40 @@
+name: datacraft-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: datacraft_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DATACRAFT_ADMIN_PASSWORD:?Set DATACRAFT_ADMIN_PASSWORD in .env}
+      DATACRAFT_DB_PASSWORD: ${DATACRAFT_DB_PASSWORD:?Set DATACRAFT_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DATACRAFT_DB_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - type: bind
+        source: ./examples/schema.sql
+        target: /opt/datacraft/schema.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./docker/postgres/init.sql
+        target: /docker-entrypoint-initdb.d/01-datacraft.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$${DATACRAFT_DB_PASSWORD}"
+          psql -X -h 127.0.0.1 -U datacraft -d "$${POSTGRES_DB}"
+          -c 'SELECT 1 FROM public.order_items LIMIT 0' >/dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:

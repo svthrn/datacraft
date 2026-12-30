@@ -21,7 +21,17 @@ dev = [
 ]
 
 [tool.uv.build-backend]
-source-include = [".python-version", "ROADMAP.md", "tests/**/*.py", "uv.lock"]
+source-include = [
+    ".env.example",
+    ".python-version",
+    "ROADMAP.md",
+    "compose.yaml",
+    "docker/postgres/init.sql",
+    "examples/schema.sql",
+    "tests/**/*.py",
+    "tests/**/*.sql",
+    "uv.lock",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
