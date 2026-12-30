@@ -15,8 +15,9 @@ reference both an order and a product.
 - [ ] **2. PostgreSQL inspection**
   - [x] **2.1. Local database** — Run the four-table example in Docker
     Compose. Verify TCP access, reader privileges and schema persistence.
-  - [ ] **2.2. Connection and inspection** — Use SQLAlchemy Core and
-    psycopg to read tables, column types, keys, constraints, indexes and defaults.
+  - [x] **2.2. Connection and inspection** — Use SQLAlchemy Core and
+    psycopg to read tables, column types, keys, constraints, indexes and
+    defaults in one read-only snapshot. Verify against the Compose database.
   - [ ] **2.3. Integration tests** — Reuse the example schema in disposable
     PostgreSQL instances with Testcontainers.
 - [ ] **3. Schema models** — Convert inspection results into typed Python
