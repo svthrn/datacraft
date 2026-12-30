@@ -95,6 +95,9 @@ For another disposable database, pass a SQLAlchemy `URL` object or a
 connection string to the Python API. This snippet expects a separate
 `DATACRAFT_DATABASE_URL` environment variable. Use `postgresql://` or
 `postgresql+psycopg://` with an explicit database name. Both select psycopg 3.
+The database name in the path determines the target. A single matching
+`dbname` query value is redundant and is removed. Empty, repeated or
+conflicting values raise `DatabaseConnectionError` before any connection attempt.
 
 ```python
 import os
