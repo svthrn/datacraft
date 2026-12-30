@@ -5,7 +5,11 @@ import os
 from sqlalchemy import URL, text
 
 from datacraft.database.connection import DatabaseConnectionError, connect_readonly
-from datacraft.database.inspector import SchemaNotFoundError, inspect_schema
+from datacraft.database.inspector import (
+    CrossSchemaForeignKeyError,
+    SchemaNotFoundError,
+    inspect_schema,
+)
 
 
 def main() -> None:
@@ -38,7 +42,11 @@ def main() -> None:
                 text("SELECT current_database(), current_user")
             ).one()
             metadata = inspect_schema(connection)
-    except (DatabaseConnectionError, SchemaNotFoundError) as error:
+    except (
+        DatabaseConnectionError,
+        SchemaNotFoundError,
+        CrossSchemaForeignKeyError,
+    ) as error:
         raise SystemExit(str(error)) from None
 
     print(f"Connected to {database} as {role}")

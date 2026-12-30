@@ -86,6 +86,10 @@ Both use the local `datacraft` reader and the host port from `.env`. The
 example prints table names, columns and foreign key targets from the
 PostgreSQL catalog. For example, `public.orders.user_id` references
 `public.users.id`. The tests expect the four tables in the example schema.
+One regression test uses `DATACRAFT_ADMIN_PASSWORD` to create a second
+schema inside a transaction on the disposable Compose database. It switches
+to the reader before inspection and rolls back the fixture on exit. The test
+skips when the admin password is absent.
 
 For another disposable database, pass a SQLAlchemy `URL` object or a
 connection string to the Python API. This snippet expects a separate
@@ -116,8 +120,10 @@ The reflected SQLAlchemy `MetaData` remains available afterwards.
 
 `inspect_schema` loads tables in the selected schema, including columns,
 types, nullability, identity columns, defaults, primary and foreign keys,
-unique and check constraints, and indexes. It skips views and does not
-follow foreign keys into other schemas. A missing schema raises
+unique and check constraints, and indexes. It skips views. If a table in
+the selected schema references another schema, inspection stops before
+reflection with `CrossSchemaForeignKeyError` naming the constraint and both
+tables. Incoming references from other schemas are allowed. A missing schema raises
 `SchemaNotFoundError`. An existing empty schema returns empty metadata.
 Reading a `CHECK` expression does not imply support for generating values
 that satisfy it.

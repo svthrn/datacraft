@@ -8,12 +8,18 @@ from sqlalchemy import (
     Connection,
     Numeric,
     UniqueConstraint,
+    create_engine,
     text,
 )
 from sqlalchemy.exc import DataError
+from sqlalchemy.pool import NullPool
 
 from datacraft.database.connection import connect_readonly
-from datacraft.database.inspector import SchemaNotFoundError, inspect_schema
+from datacraft.database.inspector import (
+    CrossSchemaForeignKeyError,
+    SchemaNotFoundError,
+    inspect_schema,
+)
 
 
 @pytest.fixture
@@ -92,6 +98,39 @@ def test_invalid_and_absent_schemas(connection: Connection) -> None:
         inspect_schema(connection, "  ")
     with pytest.raises(SchemaNotFoundError, match="missing_schema"):
         inspect_schema(connection, "missing_schema")
+
+
+def test_cross_schema_fk_cannot_bind_to_a_local_namesake(shop_url: URL) -> None:
+    password = os.environ.get("DATACRAFT_ADMIN_PASSWORD")
+    if not password:
+        pytest.skip("The two-schema fixture needs the local Compose admin password")
+
+    admin_url = shop_url.set(username="postgres", password=password)
+    # Closing this uncommitted connection rolls back the entire fixture, including DDL.
+    with create_engine(admin_url, poolclass=NullPool).connect() as conn:
+        conn.exec_driver_sql("CREATE SCHEMA datacraft_fk_test")
+        conn.exec_driver_sql(
+            "CREATE TABLE datacraft_fk_test.users (id bigint PRIMARY KEY)"
+        )
+        conn.exec_driver_sql("""
+            CREATE TABLE datacraft_fk_test.orders (
+                user_id bigint CONSTRAINT fk_external_user REFERENCES public.users(id)
+            )
+        """)
+        conn.exec_driver_sql("GRANT USAGE ON SCHEMA datacraft_fk_test TO datacraft")
+        conn.exec_driver_sql(
+            "GRANT SELECT ON ALL TABLES IN SCHEMA datacraft_fk_test TO datacraft"
+        )
+        conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+        # Incoming references do not add dependencies to public.
+        assert "public.users" in inspect_schema(conn, "public").tables
+        with pytest.raises(CrossSchemaForeignKeyError) as error:
+            inspect_schema(conn, "datacraft_fk_test")
+        message = str(error.value)
+        assert "fk_external_user" in message
+        assert "datacraft_fk_test.orders" in message
+        assert "public.users" in message
 
 
 def test_query_failure_is_not_a_connection_failure(shop_url: URL) -> None:
