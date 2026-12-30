@@ -92,6 +92,46 @@ def test_matching_database_keeps_other_options() -> None:
         engine.dispose()
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "postgresql://localhost:0/demo",
+        "postgresql://localhost:-1/demo",
+        "postgresql://localhost:65536/demo",
+        "postgresql://localhost:5_432/demo",
+        "postgresql://localhost:+123/demo",
+        "postgresql://localhost/demo?port=0",
+        "postgresql://localhost/demo?port=-1",
+        "postgresql://localhost/demo?port=65536",
+        "postgresql://localhost/demo?port=bad",
+        "postgresql://localhost/demo?port=",
+        pytest.param("postgresql://localhost/demo?port=" + "9" * 5000, id="oversized"),
+        "postgresql://localhost/demo?port=5432&port=5433",
+        "postgresql:///demo?host=localhost:0",
+        "postgresql:///demo?host=first:5432&host=second:0",
+        "postgresql:///demo?host=first,second&port=5432,65536",
+        URL.create("postgresql", database="demo", port=0),
+        URL.create("postgresql", database="demo", query={"port": "bad"}),
+    ],
+)
+def test_invalid_port_never_reaches_driver(value: str | URL) -> None:
+    assert_rejected_before_connect(value)
+
+
+@pytest.mark.parametrize("port", [1, 65535])
+@pytest.mark.parametrize(
+    "template",
+    ["postgresql://localhost:{}/demo", "postgresql://localhost/demo?port={}"],
+)
+def test_port_boundaries_reach_dialect(template: str, port: int) -> None:
+    engine = create_inspection_engine(template.format(port))
+    try:
+        _, options = engine.dialect.create_connect_args(engine.url)
+        assert int(options["port"]) == port
+    finally:
+        engine.dispose()
+
+
 def test_failed_connection_disposes_pool_and_hides_driver_message() -> None:
     failure = SQLAlchemyError("private-password")
     with (

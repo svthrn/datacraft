@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 from sqlalchemy import URL, Connection, Engine, create_engine, make_url
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
@@ -10,9 +10,38 @@ class DatabaseConnectionError(Exception):
     """The PostgreSQL URL is invalid or the server could not be reached."""
 
 
+def _validate_ports(port: int | None, url: URL) -> None:
+    # A zero port can disappear when the dialect builds its driver arguments.
+    ports = [str(port)] if port is not None else []
+    for value in url.normalized_query.get("port", ()):
+        ports.extend(value.split(","))
+
+    # SQLAlchemy also accepts repeated ?host=name:port parameters.
+    for host in url.normalized_query.get("host", ()):
+        if host.count(":") == 1 and not host.startswith("/"):
+            ports.append(host.rsplit(":", 1)[1])
+
+    for token in ports:
+        if not token.isascii() or not token.isdecimal() or not 1 <= int(token) <= 65535:
+            raise DatabaseConnectionError(
+                "PostgreSQL ports must be between 1 and 65535."
+            )
+
+
 def _parse_postgresql_url(database_url: str | URL) -> URL:
     try:
         url = make_url(database_url)
+        # SQLAlchemy accepts Python integer syntax (e.g. 5_432) and drops
+        # blank query values. Check the original spelling for string inputs.
+        if isinstance(database_url, str):
+            parts = urlsplit(database_url, allow_fragments=False)
+            for key, value in parse_qsl(parts.query, keep_blank_values=True):
+                if key in {"dbname", "port"} and not value:
+                    raise DatabaseConnectionError(f"Empty {key} in PostgreSQL URL.")
+            port = parts.port
+        else:
+            port = url.port
+        _validate_ports(port, url)
     except (ArgumentError, ValueError):
         raise DatabaseConnectionError("Invalid PostgreSQL URL.") from None
 
@@ -20,12 +49,6 @@ def _parse_postgresql_url(database_url: str | URL) -> URL:
         raise DatabaseConnectionError("Use postgresql:// or postgresql+psycopg://.")
     if not url.database or not url.database.strip():
         raise DatabaseConnectionError("Specify a database name in the PostgreSQL URL.")
-
-    # make_url drops empty values, including the first entry in ?dbname=&dbname=demo.
-    if isinstance(database_url, str):
-        pairs = parse_qsl(database_url.partition("?")[2], keep_blank_values=True)
-        if any(key == "dbname" and not value for key, value in pairs):
-            raise DatabaseConnectionError("Empty dbname in PostgreSQL URL.")
 
     if "dbname" in url.query and url.normalized_query["dbname"] != (url.database,):
         raise DatabaseConnectionError("Conflicting or repeated PostgreSQL dbname.")
@@ -39,12 +62,18 @@ def create_inspection_engine(database_url: str | URL) -> Engine:
     if "connect_timeout" not in url.query:
         url = url.update_query_dict({"connect_timeout": "5"})
 
-    return create_engine(
-        url,
-        isolation_level="REPEATABLE READ",
-        execution_options={"postgresql_readonly": True},
-        hide_parameters=True,
-    )
+    try:
+        return create_engine(
+            url,
+            isolation_level="REPEATABLE READ",
+            execution_options={"postgresql_readonly": True},
+            hide_parameters=True,
+        )
+    except (ArgumentError, ValueError):
+        # The dialect validates combinations of host and port parameters here.
+        raise DatabaseConnectionError(
+            "Invalid PostgreSQL connection options."
+        ) from None
 
 
 @contextmanager

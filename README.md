@@ -98,6 +98,10 @@ connection string to the Python API. This snippet expects a separate
 The database name in the path determines the target. A single matching
 `dbname` query value is redundant and is removed. Empty, repeated or
 conflicting values raise `DatabaseConnectionError` before any connection attempt.
+An explicit port, whether in the address or the `port` query parameter,
+must be a decimal integer from 1 through 65535. Omit the port to use the
+driver default. Invalid ports and incompatible host/port options raise
+`DatabaseConnectionError` before the driver connects.
 
 ```python
 import os
