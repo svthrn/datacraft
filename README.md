@@ -35,7 +35,9 @@ the installed package metadata defined in [`pyproject.toml`](pyproject.toml).
 
 | Command | What it checks |
 | --- | --- |
-| `uv run pytest` | CLI, URL handling and connection errors. The PostgreSQL tests skip when the reader password is absent. |
+| `uv run pytest` | Full suite, including PostgreSQL integration tests (requires Docker) |
+| `uv run pytest -m "not integration"` | CLI, URL handling and connection errors without Docker |
+| `uv run pytest -m integration` | PostgreSQL inspection and reader privileges with Testcontainers |
 | `uv run ruff check .` | Python errors, common bugs, imports and outdated syntax |
 | `uv run ruff format --check .` | Formatting without changing files |
 | `uv run mypy` | Strict type checking for the package, tests and Python examples |
@@ -44,6 +46,34 @@ the installed package metadata defined in [`pyproject.toml`](pyproject.toml).
 Run `uv run ruff format .` to apply formatting. When changing dependencies,
 use `uv add` for runtime packages or `uv add --dev` for development tools.
 Commit changes to `pyproject.toml` and `uv.lock` together.
+
+### PostgreSQL integration tests
+
+Start Docker Engine with Linux containers, then run the tests from the
+repository root. No `.env` file or running Compose service is required.
+
+```sh
+uv sync --locked
+uv run pytest -v tests/integration
+```
+
+The first run may download `postgres:16-alpine` and Ryuk, the Testcontainers
+cleanup service. If Docker is unavailable, the integration tests fail during
+setup. Use `uv run pytest -m "not integration"` for a Docker-free run.
+
+The [pytest fixtures](tests/integration/conftest.py) start one disposable
+PostgreSQL container per test session with a dynamically assigned host port
+and fresh passwords. Before startup, Testcontainers copies the same
+[initialization script](docker/postgres/init.sql) and [shop schema](examples/schema.sql)
+used by Compose. The test database has its own storage and can run alongside
+the local example.
+
+Ordinary tests open a fresh read-only connection as `datacraft`. Tests that
+create schemas, tables or views use an admin connection and switch to
+`datacraft` for inspection within the same transaction. Closing the
+connection rolls back those changes. At session teardown, Testcontainers
+removes the container. Run
+`uv run pytest -m integration --setup-show` to see the fixture lifecycle.
 
 ## Local PostgreSQL example
 
@@ -75,21 +105,16 @@ checks access to `public.order_items`.
 ### Inspect from Python
 
 With the Compose service healthy, run the [inspection example](examples/inspect_schema.py)
-and the integration tests from the repository root.
+from the repository root.
 
 ```sh
 uv run --env-file .env python examples/inspect_schema.py
-uv run --env-file .env pytest -v tests/integration
 ```
 
-Both use the local `datacraft` reader and the host port from `.env`. The
-example prints table names, columns and foreign key targets from the
+The example uses the local `datacraft` reader and the host port from `.env`.
+It prints table names, columns and foreign key targets from the
 PostgreSQL catalog. For example, `public.orders.user_id` references
-`public.users.id`. The tests expect the four tables in the example schema.
-One regression test uses `DATACRAFT_ADMIN_PASSWORD` to create a second
-schema inside a transaction on the disposable Compose database. It switches
-to the reader before inspection and rolls back the fixture on exit. The test
-skips when the admin password is absent.
+`public.users.id`.
 
 For another disposable database, pass a SQLAlchemy `URL` object or a
 connection string to the Python API. This snippet expects a separate

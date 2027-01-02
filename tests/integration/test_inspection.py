@@ -1,6 +1,3 @@
-import os
-from collections.abc import Iterator
-
 import pytest
 from sqlalchemy import (
     URL,
@@ -8,11 +5,9 @@ from sqlalchemy import (
     Connection,
     Numeric,
     UniqueConstraint,
-    create_engine,
     text,
 )
 from sqlalchemy.exc import DataError
-from sqlalchemy.pool import NullPool
 
 from datacraft.database.connection import connect_readonly
 from datacraft.database.inspector import (
@@ -21,27 +16,7 @@ from datacraft.database.inspector import (
     inspect_schema,
 )
 
-
-@pytest.fixture
-def shop_url() -> URL:
-    password = os.environ.get("DATACRAFT_DB_PASSWORD")
-    if not password:
-        pytest.skip("Run with uv run --env-file .env pytest tests/integration")
-    return URL.create(
-        "postgresql+psycopg",
-        username="datacraft",
-        password=password,
-        host="127.0.0.1",
-        port=int(os.environ.get("DATACRAFT_DB_PORT", "55432")),
-        database="datacraft_dev",
-    )
-
-
-@pytest.fixture
-def connection(shop_url: URL) -> Iterator[Connection]:
-    with connect_readonly(shop_url) as conn:
-        yield conn
-    assert conn.closed
+pytestmark = pytest.mark.integration
 
 
 def test_reader_uses_one_read_only_snapshot(connection: Connection) -> None:
@@ -49,6 +24,21 @@ def test_reader_uses_one_read_only_snapshot(connection: Connection) -> None:
     assert identity == ("datacraft_dev", "datacraft")
     assert connection.scalar(text("SHOW transaction_read_only")) == "on"
     assert connection.scalar(text("SHOW transaction_isolation")) == "repeatable read"
+
+
+def test_reader_can_select_but_not_modify_shop_tables(connection: Connection) -> None:
+    query = text("""
+        SELECT relname,
+               has_table_privilege(oid, 'SELECT'),
+               has_table_privilege(oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+        FROM pg_catalog.pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+    """)
+    privileges = connection.execute(query).all()
+    assert privileges
+    for table, can_read, can_write in privileges:
+        assert can_read, table
+        assert not can_write, table
 
 
 def test_reflect_shop_schema(connection: Connection) -> None:
@@ -100,37 +90,51 @@ def test_invalid_and_absent_schemas(connection: Connection) -> None:
         inspect_schema(connection, "missing_schema")
 
 
-def test_cross_schema_fk_cannot_bind_to_a_local_namesake(shop_url: URL) -> None:
-    password = os.environ.get("DATACRAFT_ADMIN_PASSWORD")
-    if not password:
-        pytest.skip("The two-schema fixture needs the local Compose admin password")
+def test_existing_empty_schema_returns_no_tables(admin_connection: Connection) -> None:
+    admin_connection.exec_driver_sql("CREATE SCHEMA empty_shop")
+    admin_connection.exec_driver_sql("GRANT USAGE ON SCHEMA empty_shop TO datacraft")
+    admin_connection.exec_driver_sql("SET LOCAL ROLE datacraft")
 
-    admin_url = shop_url.set(username="postgres", password=password)
-    # Closing this uncommitted connection rolls back the entire fixture, including DDL.
-    with create_engine(admin_url, poolclass=NullPool).connect() as conn:
-        conn.exec_driver_sql("CREATE SCHEMA datacraft_fk_test")
-        conn.exec_driver_sql(
-            "CREATE TABLE datacraft_fk_test.users (id bigint PRIMARY KEY)"
-        )
-        conn.exec_driver_sql("""
-            CREATE TABLE datacraft_fk_test.orders (
-                user_id bigint CONSTRAINT fk_external_user REFERENCES public.users(id)
-            )
-        """)
-        conn.exec_driver_sql("GRANT USAGE ON SCHEMA datacraft_fk_test TO datacraft")
-        conn.exec_driver_sql(
-            "GRANT SELECT ON ALL TABLES IN SCHEMA datacraft_fk_test TO datacraft"
-        )
-        conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+    assert not inspect_schema(admin_connection, "empty_shop").tables
 
-        # Incoming references do not add dependencies to public.
-        assert "public.users" in inspect_schema(conn, "public").tables
-        with pytest.raises(CrossSchemaForeignKeyError) as error:
-            inspect_schema(conn, "datacraft_fk_test")
-        message = str(error.value)
-        assert "fk_external_user" in message
-        assert "datacraft_fk_test.orders" in message
-        assert "public.users" in message
+
+def test_inspection_ignores_views(admin_connection: Connection) -> None:
+    admin_connection.exec_driver_sql(
+        "CREATE VIEW public.user_emails AS SELECT email FROM public.users"
+    )
+    admin_connection.exec_driver_sql("GRANT SELECT ON public.user_emails TO datacraft")
+    admin_connection.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    tables = inspect_schema(admin_connection).tables
+    assert "public.users" in tables
+    assert "public.user_emails" not in tables
+
+
+def test_cross_schema_fk_cannot_bind_to_a_local_namesake(
+    admin_connection: Connection,
+) -> None:
+    conn = admin_connection
+    conn.exec_driver_sql("CREATE SCHEMA datacraft_fk_test")
+    conn.exec_driver_sql("CREATE TABLE datacraft_fk_test.users (id bigint PRIMARY KEY)")
+    conn.exec_driver_sql("""
+        CREATE TABLE datacraft_fk_test.orders (
+            user_id bigint CONSTRAINT fk_external_user REFERENCES public.users(id)
+        )
+    """)
+    conn.exec_driver_sql("GRANT USAGE ON SCHEMA datacraft_fk_test TO datacraft")
+    conn.exec_driver_sql(
+        "GRANT SELECT ON ALL TABLES IN SCHEMA datacraft_fk_test TO datacraft"
+    )
+    conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    # Incoming references do not add dependencies to public.
+    assert "public.users" in inspect_schema(conn, "public").tables
+    with pytest.raises(CrossSchemaForeignKeyError) as error:
+        inspect_schema(conn, "datacraft_fk_test")
+    message = str(error.value)
+    assert "fk_external_user" in message
+    assert "datacraft_fk_test.orders" in message
+    assert "public.users" in message
 
 
 def test_query_failure_is_not_a_connection_failure(shop_url: URL) -> None:
