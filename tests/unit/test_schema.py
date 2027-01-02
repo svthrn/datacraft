@@ -36,6 +36,27 @@ def test_empty_schema_keeps_its_name() -> None:
     assert to_database_schema(sa.MetaData(schema="shop")) == DatabaseSchema("shop")
 
 
+@pytest.mark.parametrize(
+    "mode", [None, False, True], ids=["default", "distinct", "not-distinct"]
+)
+def test_unique_nulls_not_distinct_option(mode: bool | None) -> None:
+    metadata = sa.MetaData(schema="shop")
+    users = sa.Table(
+        "users",
+        metadata,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("email", sa.Text),
+        sa.Column("phone", sa.Text),
+        sa.UniqueConstraint("email", postgresql_nulls_not_distinct=mode),
+    )
+    sa.Index("by_phone", users.c.phone, unique=True, postgresql_nulls_not_distinct=mode)
+
+    table = to_database_schema(metadata).table("users")
+    assert table.unique_constraints[0].nulls_not_distinct is (mode is True)
+    assert table.indexes[0].nulls_not_distinct is (mode is True)
+    assert table.primary_key == KeySchema(("id",))
+
+
 def test_conversion_detaches_the_schema_and_preserves_column_order() -> None:
     metadata = sa.MetaData(schema="shop")
     orders = sa.Table(

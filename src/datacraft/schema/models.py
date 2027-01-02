@@ -42,6 +42,7 @@ class KeySchema:
 
     columns: tuple[str, ...]
     name: str | None = None
+    nulls_not_distinct: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,7 @@ class IndexSchema:
     name: str
     columns: tuple[str, ...]
     unique: bool
+    nulls_not_distinct: bool = False
 
 
 @dataclass(frozen=True, slots=True)

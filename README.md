@@ -196,6 +196,11 @@ It keeps identity modes separate from server defaults and generated
 expressions. It records composite keys and SQL expressions for inspection.
 Generating data for composite keys or arbitrary checks remains outside the MVP.
 
+For unique constraints and unique indexes, `nulls_not_distinct` is `True`
+when PostgreSQL treats two nulls as equal for uniqueness checks. For example,
+a nullable email column with `UNIQUE NULLS NOT DISTINCT` allows only one null.
+The default `UNIQUE` behavior permits multiple nulls and maps to `False`.
+
 Use the original SQLAlchemy metadata for other types, partial indexes or
 expression indexes. Conversion raises `UnsupportedSchemaError` for those
 cases and for unresolved or out-of-schema references.

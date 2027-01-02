@@ -129,6 +129,35 @@ def test_convert_shop_schema_after_disconnect(shop_url: URL) -> None:
     ] == [(("order_id",), "orders", ("id",)), (("product_id",), "products", ("id",))]
 
 
+def test_reflect_nulls_not_distinct_for_constraints_and_indexes(
+    admin_connection: Connection,
+) -> None:
+    conn = admin_connection
+    conn.exec_driver_sql("""
+        CREATE TABLE public.contacts (
+            email text, phone text, alias text, handle text,
+            CONSTRAINT email_key UNIQUE NULLS NOT DISTINCT (email),
+            CONSTRAINT alias_key UNIQUE (alias)
+        )
+    """)
+    conn.exec_driver_sql("""
+        CREATE UNIQUE INDEX phone_key ON public.contacts (phone) NULLS NOT DISTINCT
+    """)
+    conn.exec_driver_sql("CREATE UNIQUE INDEX handle_key ON public.contacts (handle)")
+    conn.exec_driver_sql("GRANT SELECT ON public.contacts TO datacraft")
+    conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    contacts = to_database_schema(inspect_schema(conn)).table("contacts")
+    assert {k.name: k.nulls_not_distinct for k in contacts.unique_constraints} == {
+        "email_key": True,
+        "alias_key": False,
+    }
+    assert {i.name: i.nulls_not_distinct for i in contacts.indexes} == {
+        "phone_key": True,
+        "handle_key": False,
+    }
+
+
 def test_invalid_and_absent_schemas(connection: Connection) -> None:
     with pytest.raises(ValueError, match="schema name"):
         inspect_schema(connection, "  ")

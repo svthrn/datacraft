@@ -93,10 +93,18 @@ def _column(column: sa.Column[Any]) -> ColumnSchema:
     )
 
 
+def _nulls_not_distinct(
+    item: sa.PrimaryKeyConstraint | sa.UniqueConstraint | sa.Index,
+) -> bool:
+    # An omitted option and explicit NULLS DISTINCT have the same semantics.
+    return item.dialect_kwargs.get("postgresql_nulls_not_distinct") is True
+
+
 def _key(key: sa.PrimaryKeyConstraint | sa.UniqueConstraint) -> KeySchema:
     return KeySchema(
         columns=tuple(str(c.name) for c in key.columns),
         name=str(key.name) if key.name is not None else None,
+        nulls_not_distinct=_nulls_not_distinct(key),
     )
 
 
@@ -132,7 +140,12 @@ def _index(table: sa.Table, index: sa.Index) -> IndexSchema:
         raise UnsupportedSchemaError(
             f"Unsupported partial or expression index {index.name!r} on {table.fullname}."
         )
-    return IndexSchema(name=str(index.name), columns=columns, unique=index.unique)
+    return IndexSchema(
+        name=str(index.name),
+        columns=columns,
+        unique=index.unique,
+        nulls_not_distinct=_nulls_not_distinct(index),
+    )
 
 
 def _table(table: sa.Table) -> TableSchema:
@@ -158,7 +171,7 @@ def _table(table: sa.Table) -> TableSchema:
             k.referenced_columns,
         )
     )
-    unique.sort(key=lambda k: (k.name or "", k.columns))
+    unique.sort(key=lambda k: (k.name or "", k.columns, k.nulls_not_distinct))
     checks.sort(key=lambda k: (k.name or "", k.expression))
     indexes = sorted(table.indexes, key=lambda i: str(i.name))
     return TableSchema(
