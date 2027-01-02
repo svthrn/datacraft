@@ -7,6 +7,7 @@ from sqlalchemy import URL, text
 from datacraft.database.connection import DatabaseConnectionError, connect_readonly
 from datacraft.database.converter import UnsupportedSchemaError, to_database_schema
 from datacraft.database.inspector import (
+    AmbiguousForeignKeyError,
     CrossSchemaForeignKeyError,
     SchemaNotFoundError,
     inspect_schema,
@@ -45,6 +46,7 @@ def main() -> None:
             metadata = inspect_schema(connection)
         schema = to_database_schema(metadata)
     except (
+        AmbiguousForeignKeyError,
         DatabaseConnectionError,
         SchemaNotFoundError,
         CrossSchemaForeignKeyError,

@@ -12,6 +12,7 @@ from sqlalchemy.exc import DataError
 from datacraft.database.connection import connect_readonly
 from datacraft.database.converter import to_database_schema
 from datacraft.database.inspector import (
+    AmbiguousForeignKeyError,
     CrossSchemaForeignKeyError,
     SchemaNotFoundError,
     inspect_schema,
@@ -180,6 +181,51 @@ def test_cross_schema_fk_cannot_bind_to_a_local_namesake(
     assert "fk_external_user" in message
     assert "datacraft_fk_test.orders" in message
     assert "public.users" in message
+
+
+@pytest.mark.parametrize("namesake", [False, True], ids=["alone", "with-namesake"])
+def test_dotted_fk_target_column_is_rejected_before_reflection(
+    admin_connection: Connection, namesake: bool
+) -> None:
+    conn = admin_connection
+    conn.exec_driver_sql('CREATE TABLE public.parent ("ext.id" integer PRIMARY KEY)')
+    if namesake:
+        conn.exec_driver_sql(
+            'CREATE TABLE public."parent.ext" (id integer PRIMARY KEY)'
+        )
+    conn.exec_driver_sql("""
+        CREATE TABLE public.child (
+            pid integer CONSTRAINT child_fk REFERENCES public.parent ("ext.id")
+        )
+    """)
+    conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    with pytest.raises(AmbiguousForeignKeyError) as error:
+        inspect_schema(conn)
+    message = str(error.value)
+    assert "child_fk" in message
+    assert "public.child" in message
+    assert "public.parent" in message
+    assert "'ext.id'" in message
+
+
+def test_dotted_table_and_source_column_remain_supported(
+    admin_connection: Connection,
+) -> None:
+    conn = admin_connection
+    conn.exec_driver_sql('CREATE TABLE public."parent.ext" (id integer PRIMARY KEY)')
+    conn.exec_driver_sql("""
+        CREATE TABLE public.child (
+            "parent.id" integer REFERENCES public."parent.ext" (id)
+        )
+    """)
+    conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    child = to_database_schema(inspect_schema(conn)).table("child")
+    (key,) = child.foreign_keys
+    assert key.columns == ("parent.id",)
+    assert key.referenced_table == "parent.ext"
+    assert key.referenced_columns == ("id",)
 
 
 def test_query_failure_is_not_a_connection_failure(shop_url: URL) -> None:

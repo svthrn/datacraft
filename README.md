@@ -156,7 +156,12 @@ types, nullability, identity columns, defaults, primary and foreign keys,
 unique and check constraints, and indexes. It skips views. If a table in
 the selected schema references another schema, inspection stops before
 reflection with `CrossSchemaForeignKeyError` naming the constraint and both
-tables. Incoming references from other schemas are allowed. A missing schema raises
+tables. Incoming references from other schemas are allowed.
+
+If a foreign key targets a column whose name contains a dot, inspection
+raises `AmbiguousForeignKeyError` before reflection. SQLAlchemy could otherwise
+resolve `parent."ext.id"` as `"parent.ext".id`. Dots in table names and
+source column names remain supported. A missing schema raises
 `SchemaNotFoundError`. An existing empty schema returns empty metadata.
 Reading a `CHECK` expression does not imply support for generating values
 that satisfy it.
