@@ -5,7 +5,8 @@ test data for an existing PostgreSQL schema while respecting foreign keys
 and column constraints.
 
 **Current status** — The Python API can inspect a PostgreSQL schema in a
-read-only transaction. The CLI supports `--help` and `--version`. The
+read-only transaction and convert the result into immutable Python models.
+The CLI supports `--help` and `--version`. The
 `inspect` command and data generation are planned.
 See the [roadmap](ROADMAP.md) for milestones and MVP limits.
 
@@ -36,8 +37,8 @@ the installed package metadata defined in [`pyproject.toml`](pyproject.toml).
 | Command | What it checks |
 | --- | --- |
 | `uv run pytest` | Full suite, including PostgreSQL integration tests (requires Docker) |
-| `uv run pytest -m "not integration"` | CLI, URL handling and connection errors without Docker |
-| `uv run pytest -m integration` | PostgreSQL inspection and reader privileges with Testcontainers |
+| `uv run pytest -m "not integration"` | CLI, connection handling and schema models without Docker |
+| `uv run pytest -m integration` | PostgreSQL inspection, reader privileges and schema conversion with Testcontainers |
 | `uv run ruff check .` | Python errors, common bugs, imports and outdated syntax |
 | `uv run ruff format --check .` | Formatting without changing files |
 | `uv run mypy` | Strict type checking for the package, tests and Python examples |
@@ -155,10 +156,56 @@ types, nullability, identity columns, defaults, primary and foreign keys,
 unique and check constraints, and indexes. It skips views. If a table in
 the selected schema references another schema, inspection stops before
 reflection with `CrossSchemaForeignKeyError` naming the constraint and both
-tables. Incoming references from other schemas are allowed. A missing schema raises
+tables. Incoming references from other schemas are allowed.
+
+If a foreign key targets a column whose name contains a dot, inspection
+raises `AmbiguousForeignKeyError` before reflection. SQLAlchemy could otherwise
+resolve `parent."ext.id"` as `"parent.ext".id`. Dots in table names and
+source column names remain supported. A missing schema raises
 `SchemaNotFoundError`. An existing empty schema returns empty metadata.
 Reading a `CHECK` expression does not imply support for generating values
 that satisfy it.
+
+### Work with a schema after disconnecting
+
+The [converter](src/datacraft/database/converter.py) accepts the `MetaData`
+from `inspect_schema` above. It makes no queries. For the example shop,
+you can inspect the price limits and foreign keys after the connection closes.
+
+```python
+from datacraft.database.converter import to_database_schema
+from datacraft.schema.models import ColumnType
+
+schema = to_database_schema(metadata)
+price = schema.table("products").column("price")
+assert price.data_type is ColumnType.NUMERIC
+assert (price.precision, price.scale) == (10, 2)
+
+for key in schema.table("order_items").foreign_keys:
+    print(key.columns, key.referenced_table, key.referenced_columns)
+```
+
+The [models](src/datacraft/schema/models.py) use frozen dataclasses, tuples
+and enums from the standard library. Tables are sorted by name. Columns and
+key pairs retain their declared order. Every referenced column must belong
+to the same target table in the supplied metadata, even when another table
+has the same name. Lookups use unqualified names within one schema and
+raise `KeyError` for an unknown table or column.
+
+The converter recognizes `SMALLINT`, `INTEGER`, `BIGINT`, `VARCHAR`, `TEXT`,
+`BOOLEAN`, `NUMERIC`, `DATE`, `TIMESTAMP`, `TIMESTAMPTZ` and `UUID`.
+It keeps identity modes separate from server defaults and generated
+expressions. It records composite keys and SQL expressions for inspection.
+Generating data for composite keys or arbitrary checks remains outside the MVP.
+
+For unique constraints and unique indexes, `nulls_not_distinct` is `True`
+when PostgreSQL treats two nulls as equal for uniqueness checks. For example,
+a nullable email column with `UNIQUE NULLS NOT DISTINCT` allows only one null.
+The default `UNIQUE` behavior permits multiple nulls and maps to `False`.
+
+Use the original SQLAlchemy metadata for other types, partial indexes or
+expression indexes. Conversion raises `UnsupportedSchemaError` for those
+cases and for unresolved or out-of-schema references.
 
 ### Check the database
 

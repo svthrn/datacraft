@@ -10,11 +10,14 @@ from sqlalchemy import (
 from sqlalchemy.exc import DataError
 
 from datacraft.database.connection import connect_readonly
+from datacraft.database.converter import to_database_schema
 from datacraft.database.inspector import (
+    AmbiguousForeignKeyError,
     CrossSchemaForeignKeyError,
     SchemaNotFoundError,
     inspect_schema,
 )
+from datacraft.schema.models import ColumnType, IdentityMode, KeySchema
 
 pytestmark = pytest.mark.integration
 
@@ -83,6 +86,78 @@ def test_reflect_shop_schema(connection: Connection) -> None:
     }
 
 
+def test_convert_shop_schema_after_disconnect(shop_url: URL) -> None:
+    with connect_readonly(shop_url) as connection:
+        metadata = inspect_schema(connection)
+
+    assert connection.closed
+    schema = to_database_schema(metadata)
+    assert schema.name == "public"
+    assert [t.name for t in schema.tables] == [
+        "order_items",
+        "orders",
+        "products",
+        "users",
+    ]
+    users = schema.table("users")
+    assert users.primary_key == KeySchema(("id",), "users_pkey")
+    assert users.column("id").identity is IdentityMode.ALWAYS
+    assert users.column("email").length == 254
+    assert users.column("phone").nullable
+    assert users.column("created_at").data_type is ColumnType.TIMESTAMPTZ
+    assert users.column("created_at").default == "CURRENT_TIMESTAMP"
+    assert users.unique_constraints == (KeySchema(("email",), "users_email_key"),)
+
+    products = schema.table("products")
+    price = products.column("price")
+    assert (price.data_type, price.precision, price.scale) == (
+        ColumnType.NUMERIC,
+        10,
+        2,
+    )
+    assert products.check_constraints[0].name == "products_price_positive"
+    assert "price" in products.check_constraints[0].expression
+
+    items = schema.table("order_items")
+    assert [i.name for i in items.indexes] == [
+        "order_items_order_id_idx",
+        "order_items_product_id_idx",
+    ]
+    assert [
+        (fk.columns, fk.referenced_table, fk.referenced_columns)
+        for fk in items.foreign_keys
+    ] == [(("order_id",), "orders", ("id",)), (("product_id",), "products", ("id",))]
+
+
+def test_reflect_nulls_not_distinct_for_constraints_and_indexes(
+    admin_connection: Connection,
+) -> None:
+    conn = admin_connection
+    conn.exec_driver_sql("""
+        CREATE TABLE public.contacts (
+            email text, phone text, alias text, handle text,
+            CONSTRAINT email_key UNIQUE NULLS NOT DISTINCT (email),
+            CONSTRAINT alias_key UNIQUE (alias)
+        )
+    """)
+    conn.exec_driver_sql("""
+        CREATE UNIQUE INDEX phone_key ON public.contacts (phone) NULLS NOT DISTINCT
+    """)
+    conn.exec_driver_sql("CREATE UNIQUE INDEX handle_key ON public.contacts (handle)")
+    conn.exec_driver_sql("GRANT SELECT ON public.contacts TO datacraft")
+    conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    contacts = to_database_schema(inspect_schema(conn)).table("contacts")
+    assert {k.name: k.nulls_not_distinct for k in contacts.unique_constraints} == {
+        "email_key": True,
+        "alias_key": False,
+    }
+    assert {i.name: i.nulls_not_distinct for i in contacts.indexes} == {
+        "phone_key": True,
+        "handle_key": False,
+    }
+
+
 def test_invalid_and_absent_schemas(connection: Connection) -> None:
     with pytest.raises(ValueError, match="schema name"):
         inspect_schema(connection, "  ")
@@ -135,6 +210,51 @@ def test_cross_schema_fk_cannot_bind_to_a_local_namesake(
     assert "fk_external_user" in message
     assert "datacraft_fk_test.orders" in message
     assert "public.users" in message
+
+
+@pytest.mark.parametrize("namesake", [False, True], ids=["alone", "with-namesake"])
+def test_dotted_fk_target_column_is_rejected_before_reflection(
+    admin_connection: Connection, namesake: bool
+) -> None:
+    conn = admin_connection
+    conn.exec_driver_sql('CREATE TABLE public.parent ("ext.id" integer PRIMARY KEY)')
+    if namesake:
+        conn.exec_driver_sql(
+            'CREATE TABLE public."parent.ext" (id integer PRIMARY KEY)'
+        )
+    conn.exec_driver_sql("""
+        CREATE TABLE public.child (
+            pid integer CONSTRAINT child_fk REFERENCES public.parent ("ext.id")
+        )
+    """)
+    conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    with pytest.raises(AmbiguousForeignKeyError) as error:
+        inspect_schema(conn)
+    message = str(error.value)
+    assert "child_fk" in message
+    assert "public.child" in message
+    assert "public.parent" in message
+    assert "'ext.id'" in message
+
+
+def test_dotted_table_and_source_column_remain_supported(
+    admin_connection: Connection,
+) -> None:
+    conn = admin_connection
+    conn.exec_driver_sql('CREATE TABLE public."parent.ext" (id integer PRIMARY KEY)')
+    conn.exec_driver_sql("""
+        CREATE TABLE public.child (
+            "parent.id" integer REFERENCES public."parent.ext" (id)
+        )
+    """)
+    conn.exec_driver_sql("SET LOCAL ROLE datacraft")
+
+    child = to_database_schema(inspect_schema(conn)).table("child")
+    (key,) = child.foreign_keys
+    assert key.columns == ("parent.id",)
+    assert key.referenced_table == "parent.ext"
+    assert key.referenced_columns == ("id",)
 
 
 def test_query_failure_is_not_a_connection_failure(shop_url: URL) -> None:

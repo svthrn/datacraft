@@ -5,7 +5,9 @@ import os
 from sqlalchemy import URL, text
 
 from datacraft.database.connection import DatabaseConnectionError, connect_readonly
+from datacraft.database.converter import UnsupportedSchemaError, to_database_schema
 from datacraft.database.inspector import (
+    AmbiguousForeignKeyError,
     CrossSchemaForeignKeyError,
     SchemaNotFoundError,
     inspect_schema,
@@ -42,18 +44,23 @@ def main() -> None:
                 text("SELECT current_database(), current_user")
             ).one()
             metadata = inspect_schema(connection)
+        schema = to_database_schema(metadata)
     except (
+        AmbiguousForeignKeyError,
         DatabaseConnectionError,
         SchemaNotFoundError,
         CrossSchemaForeignKeyError,
+        UnsupportedSchemaError,
     ) as error:
         raise SystemExit(str(error)) from None
 
     print(f"Connected to {database} as {role}")
-    for name, table in sorted(metadata.tables.items()):
-        print(f"{name} ({', '.join(table.columns.keys())})")
-        for key in sorted(table.foreign_keys, key=lambda fk: fk.parent.name):
-            print(f"  {key.parent.name} -> {key.target_fullname}")
+    for table in schema.tables:
+        columns = ", ".join(column.name for column in table.columns)
+        print(f"{schema.name}.{table.name} ({columns})")
+        for key in table.foreign_keys:
+            for source, target in zip(key.columns, key.referenced_columns, strict=True):
+                print(f"  {source} -> {schema.name}.{key.referenced_table}.{target}")
 
 
 if __name__ == "__main__":
