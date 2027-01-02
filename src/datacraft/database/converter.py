@@ -116,13 +116,16 @@ def _foreign_key(key: sa.ForeignKeyConstraint) -> ForeignKeySchema:
         raise UnsupportedSchemaError(
             f"Unresolved foreign key {key.name!r} on {key.table.fullname}."
         ) from error
-    # A direct Column reference can point into a different MetaData collection.
+    # referred_table describes only the first pair. A later Column may come
+    # from another MetaData collection even if its qualified name is identical.
     target = key.referred_table
-    if key.table.metadata.tables.get(target.key) is not target:
-        raise UnsupportedSchemaError(
-            f"Foreign key {key.name!r} on {key.table.fullname} references "
-            f"{target.fullname} outside this snapshot."
-        )
+    local_target = key.table.metadata.tables.get(target.key)
+    for column in targets:
+        if local_target is None or not local_target.c.contains_column(column):
+            raise UnsupportedSchemaError(
+                f"Foreign key {key.name!r} on {key.table.fullname} references "
+                f"{target.fullname}.{column.name} outside this snapshot."
+            )
     return ForeignKeySchema(
         columns=tuple(str(element.parent.name) for element in key.elements),
         referenced_table=str(target.name),

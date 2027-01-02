@@ -187,8 +187,10 @@ for key in schema.table("order_items").foreign_keys:
 
 The [models](src/datacraft/schema/models.py) use frozen dataclasses, tuples
 and enums from the standard library. Tables are sorted by name. Columns and
-key pairs retain their declared order. Lookups use unqualified names within
-one schema and raise `KeyError` for an unknown table or column.
+key pairs retain their declared order. Every referenced column must belong
+to the same target table in the supplied metadata, even when another table
+has the same name. Lookups use unqualified names within one schema and
+raise `KeyError` for an unknown table or column.
 
 The converter recognizes `SMALLINT`, `INTEGER`, `BIGINT`, `VARCHAR`, `TEXT`,
 `BOOLEAN`, `NUMERIC`, `DATE`, `TIMESTAMP`, `TIMESTAMPTZ` and `UUID`.

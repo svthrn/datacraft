@@ -27,6 +27,9 @@ reference both an order and a product.
 - [x] **3. Schema models** — Convert reflected PostgreSQL metadata into
   immutable Python models for tables, columns, keys, constraints and indexes.
   Test conversion offline and after disconnecting from PostgreSQL.
+  - [x] **3.1. Review fixes** — Reject dotted foreign key target columns
+    before reflection, preserve `NULLS NOT DISTINCT` on unique constraints
+    and indexes, and validate every column of a composite foreign key.
 - [ ] **4. Dependency graph** — Use NetworkX to order parent tables before
   children, break ties deterministically and report cycles.
 - [ ] **5. Generators** — Choose seeded generators by name and type, enforce

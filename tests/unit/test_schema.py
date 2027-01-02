@@ -235,6 +235,36 @@ def test_direct_reference_to_external_table_cannot_bind_to_a_namesake() -> None:
         to_database_schema(shop)
 
 
+@pytest.mark.parametrize("remote_column", ["absent", "code"])
+def test_composite_fk_rejects_an_external_second_column(remote_column: str) -> None:
+    shop = sa.MetaData(schema="shop")
+    local = sa.Table(
+        "users", shop, sa.Column("id", sa.Integer), sa.Column("code", sa.Integer)
+    )
+    external = sa.Table(
+        "users", sa.MetaData(schema="shop"), sa.Column(remote_column, sa.Integer)
+    )
+    sa.Table(
+        "orders",
+        shop,
+        sa.Column("account", sa.Integer),
+        sa.Column("sku", sa.Integer),
+        sa.ForeignKeyConstraint(
+            ["account", "sku"],
+            [local.c.id, external.c[remote_column]],
+            name="buyer_pair",
+        ),
+    )
+
+    with pytest.raises(UnsupportedSchemaError) as error:
+        to_database_schema(shop)
+    message = str(error.value)
+    assert "buyer_pair" in message
+    assert "shop.orders" in message
+    assert "shop.users" in message
+    assert remote_column in message
+
+
 def test_column_and_table_checks_are_both_preserved_in_stable_order() -> None:
     metadata = sa.MetaData(schema="shop")
     sa.Table(
