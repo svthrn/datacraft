@@ -5,6 +5,7 @@ description = "A CLI for generating consistent test data from PostgreSQL schemas
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "networkx>=3.4,<4",
     "psycopg[binary]>=3.2,<4",
     "sqlalchemy>=2.0,<2.1",
 ]
@@ -22,6 +23,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "testcontainers[postgres]>=4.16.0",
+    "types-networkx>=3.7.0.20270101",
 ]
 
 [tool.uv.build-backend]
@@ -32,6 +34,7 @@ source-include = [
     "compose.yaml",
     "docker/postgres/init.sql",
     "examples/inspect_schema.py",
+    "examples/kahn.py",
     "examples/schema.sql",
     "tests/**/*.py",
     "tests/**/*.sql",

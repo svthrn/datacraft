@@ -224,6 +224,7 @@ name = "datacraft"
 version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
+    { name = "networkx" },
     { name = "psycopg", extra = ["binary"] },
     { name = "sqlalchemy" },
 ]
@@ -234,10 +235,12 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "testcontainers" },
+    { name = "types-networkx" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "networkx", specifier = ">=3.4,<4" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "sqlalchemy", specifier = ">=2.0,<2.1" },
 ]
@@ -248,6 +251,7 @@ dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.16.0" },
+    { name = "types-networkx", specifier = ">=3.7.0.20270101" },
 ]
 
 [[package]]
@@ -505,6 +509,15 @@ wheels = [
 ]
 
 [[package]]
+name = "networkx"
+version = "3.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/dc/76/3af777226b63a5e64a6b36b1ec5855c14e2b94a37096d4760e595fc43511/networkx-3.7.tar.gz", hash = "sha256:fd77a511bd90f39f3d016351345b52cf5319b813bdca01de3f755d3cca62e96a", size = 1866482, upload-time = "2026-09-21T16:45:16.974Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7e/cd/fe58041e9011f307c490e3e17dd48cc516448f7c698a3f2d9d9d65d7e6a8/networkx-3.7-py3-none-any.whl", hash = "sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0", size = 2142205, upload-time = "2026-09-21T16:45:14.609Z" },
+]
+
+[[package]]
 name = "packaging"
 version = "26.4"
 source = { registry = "https://pypi.org/simple" }
@@ -748,6 +761,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/0f/e4/05d173ff005f3300b23e137219ac212c9ad5c876847fbc86b4e031af1807/testcontainers-4.16.0.tar.gz", hash = "sha256:9de5b02fd5267732fcfd07b3ef7aaef88f269cfededf018469979032135c3918", size = 99544, upload-time = "2026-12-23T19:22:01.116Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/06/4d/74c04dac8aa3358d922d109159b59368db391e2b74d6f95d13fc130f4662/testcontainers-4.16.0-py3-none-any.whl", hash = "sha256:c94137e015d578c87d987286cd1a0d7a77c66f5f172796390fa04fab92cb23c5", size = 165852, upload-time = "2026-12-23T19:21:59.626Z" },
+]
+
+[[package]]
+name = "types-networkx"
+version = "3.7.0.20270101"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/39/3b/11bf624b1601f0fa81c264b5568333892a4d81e88698b1c79f3690e76848/types_networkx-3.7.0.20270101.tar.gz", hash = "sha256:fc393f855ec2f2a8756538228d202b2a14b8ca1bbb43648d0f23cf816c0f6e96", size = 80726, upload-time = "2027-01-01T08:58:55.372Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/db/46/9b47696921c84f28d972b7038f63c7cab67755a550b8e2765cd9074ddb03/types_networkx-3.7.0.20270101-py3-none-any.whl", hash = "sha256:8558635f7475685168ce07d06eb912f27eb2180fe0ce780524d87cc8afcb94f4", size = 170059, upload-time = "2027-01-01T08:58:54.364Z" },
 ]
 
 [[package]]

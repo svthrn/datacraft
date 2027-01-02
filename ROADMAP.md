@@ -30,8 +30,11 @@ reference both an order and a product.
   - [x] **3.1. Review fixes** — Reject dotted foreign key target columns
     before reflection, preserve `NULLS NOT DISTINCT` on unique constraints
     and indexes, and validate every column of a composite foreign key.
-- [ ] **4. Dependency graph** — Use NetworkX to order parent tables before
-  children, break ties deterministically and report cycles.
+- [x] **4. Dependency graph** — Use NetworkX to order parents before
+  children, retain independent tables and break ties by table name.
+  Report missing parents, duplicate tables and cycles with their foreign
+  keys. Compare the result with a standalone Kahn example and test the
+  planner with reflected PostgreSQL schemas.
 - [ ] **5. Generators** — Choose seeded generators by name and type, enforce
   supported column limits, and allow custom Python generators.
 - [ ] **6. Transactional writes** — Insert batches, collect generated keys,

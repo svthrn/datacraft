@@ -5,9 +5,9 @@ test data for an existing PostgreSQL schema while respecting foreign keys
 and column constraints.
 
 **Current status** — The Python API can inspect a PostgreSQL schema in a
-read-only transaction and convert the result into immutable Python models.
-The CLI supports `--help` and `--version`. The
-`inspect` command and data generation are planned.
+read-only transaction, convert it into immutable Python models and plan
+a deterministic table insertion order. The CLI supports `--help` and
+`--version`. The `inspect` command and data generation are planned.
 See the [roadmap](ROADMAP.md) for milestones and MVP limits.
 
 ## Run from a checkout
@@ -37,8 +37,8 @@ the installed package metadata defined in [`pyproject.toml`](pyproject.toml).
 | Command | What it checks |
 | --- | --- |
 | `uv run pytest` | Full suite, including PostgreSQL integration tests (requires Docker) |
-| `uv run pytest -m "not integration"` | CLI, connection handling and schema models without Docker |
-| `uv run pytest -m integration` | PostgreSQL inspection, reader privileges and schema conversion with Testcontainers |
+| `uv run pytest -m "not integration"` | CLI, connection handling, schema models and table ordering without Docker |
+| `uv run pytest -m integration` | Inspection, reader privileges, schema conversion and table ordering against PostgreSQL with Testcontainers |
 | `uv run ruff check .` | Python errors, common bugs, imports and outdated syntax |
 | `uv run ruff format --check .` | Formatting without changing files |
 | `uv run mypy` | Strict type checking for the package, tests and Python examples |
@@ -206,6 +206,48 @@ The default `UNIQUE` behavior permits multiple nulls and maps to `False`.
 Use the original SQLAlchemy metadata for other types, partial indexes or
 expression indexes. Conversion raises `UnsupportedSchemaError` for those
 cases and for unresolved or out-of-schema references.
+
+### Plan the insertion order
+
+Pass the detached `schema` from the previous example to the
+[dependency planner](src/datacraft/dependencies/graph.py). It works in
+memory and makes no database queries or writes.
+
+```python
+from datacraft.dependencies.graph import insertion_order
+
+order = insertion_order(schema)
+assert order == ("products", "users", "orders", "order_items")
+```
+
+Each edge in the NetworkX directed graph goes from the referenced parent
+to the child that needs it. For the shop, `users` must precede `orders`.
+Both `orders` and `products` must precede `order_items`. Multiple foreign
+keys to the same parent count as one dependency for ordering. The schema
+retains each key. Tables without edges are included, and an empty schema
+returns `()`.
+
+When several tables are ready, the planner picks the smallest name in
+Python string order. A newly ready table competes immediately with all
+other ready tables. Run the [Kahn example](examples/kahn.py) without
+Docker to compare a priority queue implementation with NetworkX.
+
+```sh
+uv run python examples/kahn.py
+```
+
+`build_dependency_graph(schema)` exposes the graph for inspection. A
+duplicate table name or missing parent raises `DependencyError`.
+`insertion_order(schema)` raises its subclass `DependencyCycleError` for
+a cycle, including a self-reference. Its `cycle` attribute holds one
+closed path such as `("departments", "employees", "departments")`.
+`foreign_keys` identifies the constraints along that path. The caller
+receives a complete order or an exception.
+
+All foreign keys count as dependencies, including nullable and deferred
+references. The planner does not attempt multi-pass inserts. An order
+alone cannot guarantee that values can be generated for composite keys
+or arbitrary `CHECK` expressions.
 
 ### Check the database
 
