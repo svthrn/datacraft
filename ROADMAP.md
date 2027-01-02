@@ -24,8 +24,9 @@ reference both an order and a product.
   - [x] **2.3. Integration tests** — Reuse the example schema and reader
     setup in a disposable PostgreSQL container per pytest session with
     Testcontainers. Verify inspection and privileges independently of Compose.
-- [ ] **3. Schema models** — Convert inspection results into typed Python
-  models that can be tested without a database connection.
+- [x] **3. Schema models** — Convert reflected PostgreSQL metadata into
+  immutable Python models for tables, columns, keys, constraints and indexes.
+  Test conversion offline and after disconnecting from PostgreSQL.
 - [ ] **4. Dependency graph** — Use NetworkX to order parent tables before
   children, break ties deterministically and report cycles.
 - [ ] **5. Generators** — Choose seeded generators by name and type, enforce

@@ -10,11 +10,13 @@ from sqlalchemy import (
 from sqlalchemy.exc import DataError
 
 from datacraft.database.connection import connect_readonly
+from datacraft.database.converter import to_database_schema
 from datacraft.database.inspector import (
     CrossSchemaForeignKeyError,
     SchemaNotFoundError,
     inspect_schema,
 )
+from datacraft.schema.models import ColumnType, IdentityMode, KeySchema
 
 pytestmark = pytest.mark.integration
 
@@ -81,6 +83,49 @@ def test_reflect_shop_schema(connection: Connection) -> None:
         "order_items_order_id_idx",
         "order_items_product_id_idx",
     }
+
+
+def test_convert_shop_schema_after_disconnect(shop_url: URL) -> None:
+    with connect_readonly(shop_url) as connection:
+        metadata = inspect_schema(connection)
+
+    assert connection.closed
+    schema = to_database_schema(metadata)
+    assert schema.name == "public"
+    assert [t.name for t in schema.tables] == [
+        "order_items",
+        "orders",
+        "products",
+        "users",
+    ]
+    users = schema.table("users")
+    assert users.primary_key == KeySchema(("id",), "users_pkey")
+    assert users.column("id").identity is IdentityMode.ALWAYS
+    assert users.column("email").length == 254
+    assert users.column("phone").nullable
+    assert users.column("created_at").data_type is ColumnType.TIMESTAMPTZ
+    assert users.column("created_at").default == "CURRENT_TIMESTAMP"
+    assert users.unique_constraints == (KeySchema(("email",), "users_email_key"),)
+
+    products = schema.table("products")
+    price = products.column("price")
+    assert (price.data_type, price.precision, price.scale) == (
+        ColumnType.NUMERIC,
+        10,
+        2,
+    )
+    assert products.check_constraints[0].name == "products_price_positive"
+    assert "price" in products.check_constraints[0].expression
+
+    items = schema.table("order_items")
+    assert [i.name for i in items.indexes] == [
+        "order_items_order_id_idx",
+        "order_items_product_id_idx",
+    ]
+    assert [
+        (fk.columns, fk.referenced_table, fk.referenced_columns)
+        for fk in items.foreign_keys
+    ] == [(("order_id",), "orders", ("id",)), (("product_id",), "products", ("id",))]
 
 
 def test_invalid_and_absent_schemas(connection: Connection) -> None:

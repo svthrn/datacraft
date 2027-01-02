@@ -5,7 +5,8 @@ test data for an existing PostgreSQL schema while respecting foreign keys
 and column constraints.
 
 **Current status** — The Python API can inspect a PostgreSQL schema in a
-read-only transaction. The CLI supports `--help` and `--version`. The
+read-only transaction and convert the result into immutable Python models.
+The CLI supports `--help` and `--version`. The
 `inspect` command and data generation are planned.
 See the [roadmap](ROADMAP.md) for milestones and MVP limits.
 
@@ -36,8 +37,8 @@ the installed package metadata defined in [`pyproject.toml`](pyproject.toml).
 | Command | What it checks |
 | --- | --- |
 | `uv run pytest` | Full suite, including PostgreSQL integration tests (requires Docker) |
-| `uv run pytest -m "not integration"` | CLI, URL handling and connection errors without Docker |
-| `uv run pytest -m integration` | PostgreSQL inspection and reader privileges with Testcontainers |
+| `uv run pytest -m "not integration"` | CLI, connection handling and schema models without Docker |
+| `uv run pytest -m integration` | PostgreSQL inspection, reader privileges and schema conversion with Testcontainers |
 | `uv run ruff check .` | Python errors, common bugs, imports and outdated syntax |
 | `uv run ruff format --check .` | Formatting without changing files |
 | `uv run mypy` | Strict type checking for the package, tests and Python examples |
@@ -159,6 +160,40 @@ tables. Incoming references from other schemas are allowed. A missing schema rai
 `SchemaNotFoundError`. An existing empty schema returns empty metadata.
 Reading a `CHECK` expression does not imply support for generating values
 that satisfy it.
+
+### Work with a schema after disconnecting
+
+The [converter](src/datacraft/database/converter.py) accepts the `MetaData`
+from `inspect_schema` above. It makes no queries. For the example shop,
+you can inspect the price limits and foreign keys after the connection closes.
+
+```python
+from datacraft.database.converter import to_database_schema
+from datacraft.schema.models import ColumnType
+
+schema = to_database_schema(metadata)
+price = schema.table("products").column("price")
+assert price.data_type is ColumnType.NUMERIC
+assert (price.precision, price.scale) == (10, 2)
+
+for key in schema.table("order_items").foreign_keys:
+    print(key.columns, key.referenced_table, key.referenced_columns)
+```
+
+The [models](src/datacraft/schema/models.py) use frozen dataclasses, tuples
+and enums from the standard library. Tables are sorted by name. Columns and
+key pairs retain their declared order. Lookups use unqualified names within
+one schema and raise `KeyError` for an unknown table or column.
+
+The converter recognizes `SMALLINT`, `INTEGER`, `BIGINT`, `VARCHAR`, `TEXT`,
+`BOOLEAN`, `NUMERIC`, `DATE`, `TIMESTAMP`, `TIMESTAMPTZ` and `UUID`.
+It keeps identity modes separate from server defaults and generated
+expressions. It records composite keys and SQL expressions for inspection.
+Generating data for composite keys or arbitrary checks remains outside the MVP.
+
+Use the original SQLAlchemy metadata for other types, partial indexes or
+expression indexes. Conversion raises `UnsupportedSchemaError` for those
+cases and for unresolved or out-of-schema references.
 
 ### Check the database
 
